@@ -1,0 +1,11 @@
+scapy
+flask
+flask-socketio
+requests
+python-dotenv
+pymysql
+dnspython
+colorama
+tabulate
+pandas
+numpy

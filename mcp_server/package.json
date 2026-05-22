@@ -1,0 +1,34 @@
+{
+  "name": "netwatcher-mcp-server",
+  "version": "1.0.0",
+  "description": "NetWatcher MCP Server - Cybersecurity API via Model Context Protocol",
+  "main": "fast_server.py",
+  "scripts": {
+    "start": "python fast_server.py",
+    "dev": "python fast_server.py --debug"
+  },
+  "dependencies": {
+    "mcp": "^1.0.0"
+  },
+  "mcp": {
+    "server": {
+      "command": "python",
+      "args": ["fast_server.py"],
+      "env": {}
+    }
+  },
+  "capabilities": {
+    "resources": [
+      "netwatcher://packets/recent",
+      "netwatcher://threats/active", 
+      "netwatcher://statistics/network"
+    ],
+    "tools": [
+      "analyze_domain",
+      "search_packets",
+      "get_threat_summary",
+      "export_data",
+      "generate_security_report"
+    ]
+  }
+}

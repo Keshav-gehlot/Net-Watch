@@ -1,0 +1,61 @@
+{
+    "network": {
+        "interface": "eth0",
+        "capture_filter": "",
+        "promiscuous_mode": true,
+        "buffer_size": 65536
+    },
+    "detection": {
+        "port_scan": {
+            "threshold_ports": 10,
+            "time_window": 60,
+            "enabled": true
+        },
+        "ddos": {
+            "pps_threshold": 1000,
+            "time_window": 10,
+            "enabled": true
+        },
+        "rare_protocols": {
+            "enabled": true,
+            "whitelist": ["HTTP", "HTTPS", "DNS", "SSH", "FTP"]
+        }
+    },
+    "phishing": {
+        "suspicious_keywords": [
+            "secure", "verify", "urgent", "suspended", "click", "update",
+            "confirm", "account", "login", "bank", "paypal", "amazon"
+        ],
+        "typosquatting_threshold": 0.8,
+        "enabled": true,
+        "virustotal_api_key": "71b0fc05c19867347ab51d42e431f115659339b21a3c2e9c911c0d8d3a9e1a2b",
+        "dnsdumpster_api_key": "08ff6eb959ab570993e5f879f48d11f25e92f515c45dfdf30ce72c635417cfac"
+    },
+    "database": {
+        "type": "sqlite",
+        "path": "data/netwatcher.db",
+        "mysql": {
+            "host": "localhost",
+            "port": 3306,
+            "user": "netwatcher",
+            "password": "",
+            "database": "netwatcher"
+        }
+    },
+    "api": {
+        "host": "0.0.0.0",
+        "port": 5000,
+        "debug": false
+    },
+    "logging": {
+        "level": "INFO",
+        "file": "logs/netwatcher.log",
+        "max_size": 10485760,
+        "backup_count": 5
+    },
+    "export": {
+        "pcap_rotation_size": 100,
+        "auto_export": true,
+        "formats": ["pcap", "csv", "json"]
+    }
+}
