@@ -11,23 +11,31 @@ import logging
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple, Union
 import os
+import threading
 
 class DatabaseManager:
     def __init__(self, config: Dict):
         self.config = config
         self.db_type = config.get('type', 'sqlite')
-        self.connection: Optional[Union[sqlite3.Connection, pymysql.Connection]] = None
+        self.local_storage = threading.local()
+        self.all_connections = []
+        self.conn_lock = threading.Lock()
         self.logger = logging.getLogger(__name__)
         self._setup_database()
+    
+    @property
+    def connection(self):
+        """Property to return thread-local connection for backward compatibility"""
+        return self._ensure_connection()
+
+    @connection.setter
+    def connection(self, value):
+        self.local_storage.connection = value
     
     def _setup_database(self):
         """Initialize database connection and create tables"""
         try:
-            if self.db_type == 'sqlite':
-                self._setup_sqlite()
-            elif self.db_type == 'mysql':
-                self._setup_mysql()
-            
+            self._ensure_connection()
             self._create_tables()
             self.logger.info(f"Database initialized successfully ({self.db_type})")
         except Exception as e:
@@ -35,49 +43,58 @@ class DatabaseManager:
             raise
     
     def _ensure_connection(self):
-        """Ensure database connection is valid"""
-        if self.connection is None:
-            raise RuntimeError("Database connection not initialized")
-        return self.connection
+        """Ensure database connection is valid for current thread"""
+        if not hasattr(self.local_storage, 'connection') or self.local_storage.connection is None:
+            connection = self._create_new_connection()
+            self.local_storage.connection = connection
+            with self.conn_lock:
+                self.all_connections.append(connection)
+        return self.local_storage.connection
     
-    def _setup_sqlite(self):
-        """Setup SQLite database with secure permissions"""
-        db_path = self.config.get('path', 'data/netwatcher.db')
-        
-        # Create directory only if path contains a directory component
-        dir_path = os.path.dirname(db_path)
-        if dir_path:
-            os.makedirs(dir_path, exist_ok=True, mode=0o755)
+    def _create_new_connection(self) -> Union[sqlite3.Connection, pymysql.Connection]:
+        """Create a new database connection for the current thread"""
+        if self.db_type == 'sqlite':
+            db_path = self.config.get('path', 'data/netwatcher.db')
+            dir_path = os.path.dirname(db_path)
+            if dir_path:
+                os.makedirs(dir_path, exist_ok=True, mode=0o755)
             
-        # Connect to database
-        self.connection = sqlite3.connect(db_path, check_same_thread=False)
-        self.connection.row_factory = sqlite3.Row
-        
-        # Set secure file permissions on the database file
-        try:
-            import stat
-            if os.path.exists(db_path):
-                # Set read/write for owner only (0o600)
-                if os.name != 'nt':  # Unix-like systems
-                    os.chmod(db_path, stat.S_IRUSR | stat.S_IWUSR)
-                else:  # Windows
-                    # Windows file permissions are more complex, handled by PowerShell script
-                    self.logger.info("Database created on Windows - use setup-permissions.ps1 for secure permissions")
-        except Exception as e:
-            self.logger.warning(f"Could not set secure permissions on database file: {e}")
-    
-    def _setup_mysql(self):
-        """Setup MySQL database"""
-        mysql_config = self.config.get('mysql', {})
-        self.connection = pymysql.connect(
-            host=mysql_config.get('host', 'localhost'),
-            port=mysql_config.get('port', 3306),
-            user=mysql_config.get('user', 'netwatcher'),
-            password=mysql_config.get('password', ''),
-            database=mysql_config.get('database', 'netwatcher'),
-            charset='utf8mb4',
-            cursorclass=pymysql.cursors.DictCursor
-        )
+            # Connect to database with a higher timeout to prevent locking under high load
+            connection = sqlite3.connect(db_path, check_same_thread=False, timeout=30.0)
+            connection.row_factory = sqlite3.Row
+            
+            # Set secure file permissions on the database file
+            try:
+                import stat
+                if os.path.exists(db_path):
+                    if os.name != 'nt':  # Unix-like systems
+                        os.chmod(db_path, stat.S_IRUSR | stat.S_IWUSR)
+            except Exception as e:
+                self.logger.warning(f"Could not set secure permissions on database file: {e}")
+
+            # Enable WAL mode and normal synchronization
+            try:
+                cursor = connection.cursor()
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+                cursor.close()
+            except Exception as e:
+                self.logger.warning(f"Could not set PRAGMA journal_mode/synchronous: {e}")
+
+            return connection
+        elif self.db_type == 'mysql':
+            mysql_config = self.config.get('mysql', {})
+            return pymysql.connect(
+                host=mysql_config.get('host', 'localhost'),
+                port=mysql_config.get('port', 3306),
+                user=mysql_config.get('user', 'netwatcher'),
+                password=mysql_config.get('password', ''),
+                database=mysql_config.get('database', 'netwatcher'),
+                charset='utf8mb4',
+                cursorclass=pymysql.cursors.DictCursor
+            )
+        else:
+            raise ValueError(f"Unsupported database type: {self.db_type}")
     
     def _create_tables(self):
         """Create database tables"""
@@ -625,8 +642,14 @@ class DatabaseManager:
                 conn.rollback()
     
     def close(self):
-        """Close database connection"""
-        if self.connection:
-            self.connection.close()
-            self.connection = None
-            self.logger.info("Database connection closed")
+        """Close all database connections"""
+        with self.conn_lock:
+            for conn in self.all_connections:
+                try:
+                    conn.close()
+                except Exception as e:
+                    self.logger.debug(f"Error closing database connection: {e}")
+            self.all_connections.clear()
+        if hasattr(self.local_storage, 'connection'):
+            self.local_storage.connection = None
+        self.logger.info("All database connections closed")

@@ -9,3 +9,4 @@ colorama
 tabulate
 pandas
 numpy
+eventlet

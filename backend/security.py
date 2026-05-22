@@ -62,31 +62,44 @@ class CSRFProtection:
         """Generate a new CSRF token"""
         return secrets.token_urlsafe(32)
     
-    def validate_token(self, token: str, session_id: str) -> bool:
-        """Validate CSRF token (simplified implementation)"""
-        # In a real implementation, you'd store tokens securely
-        # This is a basic example
-        return token and len(token) == 43  # token_urlsafe(32) produces 43 chars
+    def validate_token(self, token: str, expected_token: str) -> bool:
+        """Validate CSRF token using secure string comparison"""
+        if not token or not expected_token:
+            return False
+        return secrets.compare_digest(token, expected_token)
 
 
 class AuthManager:
     """Simple authentication manager"""
     
     def __init__(self):
-        # In production, use a proper user database
+        # Load user passwords from environment variables with secure defaults
+        admin_password = os.getenv('NETWATCHER_ADMIN_PASSWORD', 'admin123')
+        analyst_password = os.getenv('NETWATCHER_ANALYST_PASSWORD', 'analyst123')
+        viewer_password = os.getenv('NETWATCHER_VIEWER_PASSWORD', 'viewer123')
+        
+        import logging
+        logger = logging.getLogger(__name__)
+        if admin_password == 'admin123':
+            logger.warning("WARNING: Using default password for admin! Change using NETWATCHER_ADMIN_PASSWORD environment variable.")
+        if analyst_password == 'analyst123':
+            logger.warning("WARNING: Using default password for analyst! Change using NETWATCHER_ANALYST_PASSWORD environment variable.")
+        if viewer_password == 'viewer123':
+            logger.warning("WARNING: Using default password for viewer! Change using NETWATCHER_VIEWER_PASSWORD environment variable.")
+            
         self.users = {
             'admin': {
-                'password_hash': generate_password_hash('admin123'),  # Change in production!
+                'password_hash': generate_password_hash(admin_password),
                 'role': 'admin',
                 'permissions': ['read', 'write', 'admin']
             },
             'analyst': {
-                'password_hash': generate_password_hash('analyst123'),  # Change in production!
+                'password_hash': generate_password_hash(analyst_password),
                 'role': 'analyst', 
                 'permissions': ['read', 'write']
             },
             'viewer': {
-                'password_hash': generate_password_hash('viewer123'),  # Change in production!
+                'password_hash': generate_password_hash(viewer_password),
                 'role': 'viewer',
                 'permissions': ['read']
             }
@@ -98,11 +111,13 @@ class AuthManager:
         user = self.users.get(username)
         if user and check_password_hash(user['password_hash'], password):
             session_id = secrets.token_hex(16)
+            csrf_token = secrets.token_urlsafe(32)
             session_data = {
                 'user_id': username,
                 'role': user['role'],
                 'permissions': user['permissions'],
-                'created_at': time.time()
+                'created_at': time.time(),
+                'csrf_token': csrf_token
             }
             self.sessions[session_id] = session_data
             return {'session_id': session_id, **session_data}
@@ -116,7 +131,7 @@ class AuthManager:
             if time.time() - session_data['created_at'] > 86400:
                 del self.sessions[session_id]
                 return None
-            return session_data
+            return {'session_id': session_id, **session_data}
         return None
     
     def logout(self, session_id: str) -> bool:
@@ -225,12 +240,32 @@ class SecurityMiddleware:
         @wraps(f)
         def decorated_function(*args, **kwargs):
             if request.method in ['POST', 'PUT', 'DELETE', 'PATCH']:
+                # Skip if CSRF protection is disabled in config
+                if not self.config.get('enable_csrf_protection', True):
+                    return f(*args, **kwargs)
+                    
                 csrf_token = request.headers.get('X-CSRF-Token')
                 if not csrf_token:
                     return jsonify({'error': 'CSRF token required'}), 400
                 
-                session_id = getattr(g, 'current_user', {}).get('session_id', '')
-                if not self.csrf_protection.validate_token(csrf_token, session_id):
+                # Try to extract session ID from Authorization header
+                session_id = request.headers.get('Authorization')
+                if session_id and session_id.startswith('Bearer '):
+                    session_id = session_id[7:]
+                
+                # Fallback to flask request context 'current_user' if set by require_auth decorator
+                if not session_id:
+                    session_id = getattr(g, 'current_user', {}).get('session_id', '')
+                
+                if not session_id:
+                    return jsonify({'error': 'Authentication required for CSRF validation'}), 401
+                
+                user_info = self.auth_manager.validate_session(session_id)
+                if not user_info:
+                    return jsonify({'error': 'Invalid session for CSRF validation'}), 401
+                
+                expected_token = user_info.get('csrf_token', '')
+                if not self.csrf_protection.validate_token(csrf_token, expected_token):
                     return jsonify({'error': 'Invalid CSRF token'}), 400
             
             return f(*args, **kwargs)

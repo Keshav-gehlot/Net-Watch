@@ -392,31 +392,30 @@ class ThreatIntelligence:
                 if time.time() - cache_time < self.cache_ttl:
                     return cached_result
             
-            url = f"https://www.virustotal.com/vtapi/v2/ip-address/report"
-            params = {
-                'apikey': self.virustotal_api_key,
-                'ip': ip
+            url = f"https://www.virustotal.com/api/v3/ip_addresses/{ip}"
+            headers = {
+                'x-apikey': self.virustotal_api_key,
+                'accept': 'application/json'
             }
             
-            response = self._make_vt_request_with_params(url, params)
+            response = self._make_vt_request(url, headers)
             
             if response and response.status_code == 200:
                 data = response.json()
-                
-                if data.get('response_code') == 1:
+                if 'data' in data:
+                    attributes = data['data'].get('attributes', {})
                     vt_info['scanned'] = True
-                    vt_info['country'] = data.get('country')
-                    vt_info['asn'] = data.get('asn')
-                    vt_info['as_owner'] = data.get('as_owner')
+                    vt_info['country'] = attributes.get('country')
+                    vt_info['asn'] = attributes.get('asn')
+                    vt_info['as_owner'] = attributes.get('as_owner')
                     
-                    # Parse scan results
-                    if 'scans' in data:
-                        for engine, result in data['scans'].items():
-                            vt_info['total_engines'] += 1
-                            if result['detected']:
-                                vt_info['malicious_count'] += 1
-                            else:
-                                vt_info['clean_count'] += 1
+                    # Parse scan results from last_analysis_stats
+                    if 'last_analysis_stats' in attributes:
+                        stats = attributes['last_analysis_stats']
+                        vt_info['malicious_count'] = stats.get('malicious', 0)
+                        vt_info['suspicious_count'] = stats.get('suspicious', 0)
+                        vt_info['clean_count'] = stats.get('harmless', 0) + stats.get('undetected', 0)
+                        vt_info['total_engines'] = sum(stats.values())
                 
                 self.reputation_cache[cache_key] = (vt_info, time.time())
                 

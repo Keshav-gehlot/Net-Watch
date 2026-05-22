@@ -95,8 +95,8 @@ class NetWatcherAPI:
                 # Authenticate user
                 auth_result = self.security.auth_manager.authenticate(username, password)
                 if auth_result:
-                    # Generate CSRF token
-                    csrf_token = self.security.csrf_protection.generate_token()
+                    # Get the session-bound CSRF token
+                    csrf_token = auth_result['csrf_token']
                     
                     return jsonify({
                         'success': True,
@@ -605,7 +605,7 @@ class NetWatcherAPI:
                 host=host, 
                 port=port, 
                 debug=debug,
-                allow_unsafe_werkzeug=True
+                allow_unsafe_werkzeug=debug
             )
         except Exception as e:
             self.logger.error(f"Server startup error: {e}")
