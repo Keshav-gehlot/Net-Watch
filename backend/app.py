@@ -47,7 +47,10 @@ class NetWatcherAPI:
         CORS(self.app, origins=["http://localhost:3000", "http://127.0.0.1:3000"])
         
         # Initialize SocketIO
-        self.socketio = SocketIO(self.app, cors_allowed_origins="*", async_mode='threading')
+        async_mode = env_config.get('NETWATCHER_ASYNC_MODE', 'threading')
+        if async_mode and async_mode.lower() == 'auto':
+            async_mode = None
+        self.socketio = SocketIO(self.app, cors_allowed_origins="*", async_mode=async_mode)
         
         # Initialize components
         self.db = DatabaseManager(config.get('database', {}))
@@ -599,13 +602,23 @@ class NetWatcherAPI:
         self.start_time = time.time()
         self.logger.info(f"Starting NetWatcher API server on {host}:{port}")
         
+        # Check if we are running under the Werkzeug server in production mode
+        async_mode = getattr(self.socketio, 'async_mode', None)
+        allow_unsafe = debug
+        if not debug and async_mode == 'threading':
+            self.logger.warning(
+                "WARNING: Running Werkzeug web server in production mode! "
+                "For high-volume production, configure NETWATCHER_ASYNC_MODE to eventlet or gevent."
+            )
+            allow_unsafe = True
+            
         try:
             self.socketio.run(
                 self.app, 
                 host=host, 
                 port=port, 
                 debug=debug,
-                allow_unsafe_werkzeug=debug
+                allow_unsafe_werkzeug=allow_unsafe
             )
         except Exception as e:
             self.logger.error(f"Server startup error: {e}")

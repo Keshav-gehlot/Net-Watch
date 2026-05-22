@@ -54,6 +54,7 @@ env_config = {
     'DB_USER': os.getenv('DB_USER', 'netwatcher'),
     'DB_PASSWORD': os.getenv('DB_PASSWORD', ''),
     'DB_NAME': os.getenv('DB_NAME', 'netwatcher'),
+    'NETWATCHER_ASYNC_MODE': os.getenv('NETWATCHER_ASYNC_MODE', 'threading'),
 }
 
 # Generate a secure secret key if not provided
