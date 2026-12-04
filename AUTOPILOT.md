@@ -11,4 +11,4 @@ Scope: keep this as the packet/phishing monitor, separate from PHANTOM. Authoris
 - [ ] 6. README: setup, config, what each detector flags and its thresholds.
 
 ## Run log
-- 2026-12-05 · app · detector windowing fixes + 10 tests + CI (pytest, pyflakes on analyzer) · see git log · 10 passed (2 fail on old code) · engineering:testing-strategy, anthropic-skills:ponytail · next: task 2 · blockers: none
+- 2026-12-05 · app · detector windowing fixes + 10 tests + CI (pytest, pyflakes on analyzer) · fbb9874 · 10 passed (2 fail on old code) · engineering:testing-strategy, anthropic-skills:ponytail · next: task 2 · blockers: none
