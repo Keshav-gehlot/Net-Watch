@@ -1,0 +1,13 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  analyzer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest pyflakes
+      - run: python -m pyflakes backend/analyzer.py tests/test_analyzer.py
+      - run: python -m pytest -q tests

@@ -8,9 +8,8 @@ import time
 import logging
 import threading
 from collections import defaultdict, deque
-from typing import Dict, List, Optional, Set, Tuple
-from datetime import datetime, timedelta
-import json
+from typing import Dict, List
+from datetime import datetime
 
 class NetworkAnalyzer:
     def __init__(self, config: Dict, database_manager, threat_intel):
@@ -39,7 +38,7 @@ class NetworkAnalyzer:
         
         # Tracking data structures
         self.port_scan_tracker = defaultdict(lambda: {
-            'ports': set(),
+            'ports': {},  # port -> last time seen, pruned to the time window
             'timestamps': deque(),
             'last_alert': 0
         })
@@ -52,6 +51,7 @@ class NetworkAnalyzer:
         self.protocol_stats = defaultdict(int)
         self.connection_tracker = defaultdict(lambda: {
             'connections': 0,
+            'conn_times': deque(),
             'last_seen': time.time(),
             'suspicious_behavior': []
         })
@@ -119,7 +119,7 @@ class NetworkAnalyzer:
             tracker = self.port_scan_tracker[scan_key]
             
             # Add port to tracked ports
-            tracker['ports'].add(dst_port)
+            tracker['ports'][dst_port] = current_time
             tracker['timestamps'].append(current_time)
             
             # Clean old timestamps
@@ -128,6 +128,8 @@ class NetworkAnalyzer:
             
             while tracker['timestamps'] and tracker['timestamps'][0] < cutoff_time:
                 tracker['timestamps'].popleft()
+            for port in [p for p, t in tracker['ports'].items() if t < cutoff_time]:
+                del tracker['ports'][port]
             
             # Check if threshold is exceeded
             threshold = self.port_scan_config.get('threshold_ports', 10)
@@ -209,16 +211,6 @@ class NetworkAnalyzer:
             if protocol in whitelist:
                 return
             
-            # Check for protocols on unusual ports
-            unusual_combinations = [
-                ('HTTP', 8080),
-                ('HTTPS', 8443),
-                ('FTP', 2121),
-                ('SSH', 2222),
-                ('TELNET', 2323),
-                ('SMTP', 2525)
-            ]
-            
             is_unusual = False
             unusual_reason = None
             
@@ -274,33 +266,34 @@ class NetworkAnalyzer:
         try:
             src_ip = packet_info.get('src_ip')
             dst_ip = packet_info.get('dst_ip')
-            protocol = packet_info.get('protocol')
             
             # Track connection patterns
             conn_key = f"{src_ip}->{dst_ip}"
             tracker = self.connection_tracker[conn_key]
             tracker['connections'] += 1
             tracker['last_seen'] = current_time
+            times = tracker['conn_times']
+            times.append(current_time)
+            while times and times[0] < current_time - 60:
+                times.popleft()
             
-            # Detect rapid connection attempts
-            if tracker['connections'] > 100:  # High connection count
-                time_diff = current_time - (tracker['last_seen'] - 60)  # Last minute
-                if time_diff < 60:  # Within a minute
-                    if 'rapid_connections' not in tracker['suspicious_behavior']:
-                        tracker['suspicious_behavior'].append('rapid_connections')
-                        
-                        self._generate_alert({
-                            'type': 'suspicious_behavior',
-                            'source_ip': src_ip,
-                            'target_ip': dst_ip,
-                            'details': {
-                                'behavior': 'rapid_connections',
-                                'connection_count': tracker['connections'],
-                                'time_window': 60
-                            },
-                            'risk_score': 40,
-                            'confidence': 0.7
-                        })
+            # Detect rapid connection attempts: more than 100 within the last 60 s
+            if len(times) > 100:
+                if 'rapid_connections' not in tracker['suspicious_behavior']:
+                    tracker['suspicious_behavior'].append('rapid_connections')
+                    
+                    self._generate_alert({
+                        'type': 'suspicious_behavior',
+                        'source_ip': src_ip,
+                        'target_ip': dst_ip,
+                        'details': {
+                            'behavior': 'rapid_connections',
+                            'connection_count': len(times),
+                            'time_window': 60
+                        },
+                        'risk_score': 40,
+                        'confidence': 0.7
+                    })
             
             # Detect beaconing behavior (regular intervals)
             self._detect_beaconing(src_ip, dst_ip, current_time)
