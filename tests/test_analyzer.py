@@ -103,3 +103,45 @@ def test_rare_protocol_and_whitelist(an):
 def test_analyze_packet_ignores_incomplete_packets(an):
     an.analyze_packet({"protocol": "TCP"})
     assert types(an) == []
+
+
+MIB = 1024 * 1024
+A, B = "10.0.0.5", "198.51.100.7"
+
+
+def send(an, t, nbytes, src=A, dst=B):
+    an._detect_data_exfiltration({"src_ip": src, "dst_ip": dst, "length": nbytes}, t)
+
+
+def test_exfil_sustained_high_rate_alerts(an):
+    for s in range(301):                     # 2 MiB/s for 5 minutes
+        send(an, T0 + s, 2 * MIB)
+    assert types(an) == ["data_exfiltration"]
+    assert an.db.threats[0]["details"]["duration"] == 300
+
+
+def test_exfil_not_diluted_by_long_quiet_history(an):
+    # An hour of light traffic must not hide a later 5-minute 2 MiB/s transfer
+    # (lifetime averaging did exactly that).
+    for s in range(0, 3600, 10):
+        send(an, T0 + s, 1000)
+    for s in range(3600, 3901):
+        send(an, T0 + s, 2 * MIB)
+    assert types(an) == ["data_exfiltration"]
+
+
+def test_exfil_old_bytes_leave_the_window(an):
+    an.exfil_config = {"time_window": 60, "bytes_per_second": MIB}
+    send(an, T0, 100 * MIB)                  # 100 MiB/60 s = 1.67 MiB/s -> alert
+    assert types(an) == ["data_exfiltration"]
+    an.recent_alerts.clear()                 # drop cooldown; only the window matters now
+    send(an, T0 + 61, 10)                    # burst has aged out
+    assert types(an) == ["data_exfiltration"]
+    assert an.exfiltration_tracker[f"exfil_{A}_{B}"]["bytes"] == 10
+
+
+def test_exfil_below_threshold_and_per_pair(an):
+    for s in range(400):                     # 0.9 MiB/s to each of two hosts
+        send(an, T0 + s, int(0.9 * MIB), dst="198.51.100.7")
+        send(an, T0 + s, int(0.9 * MIB), dst="198.51.100.8")
+    assert types(an) == []

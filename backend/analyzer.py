@@ -48,6 +48,15 @@ class NetworkAnalyzer:
             'last_alert': 0
         })
         
+        self.exfil_config = config.get('exfiltration', {
+            'time_window': 300,
+            'bytes_per_second': 1024 * 1024
+        })
+        self.exfiltration_tracker = defaultdict(lambda: {
+            'samples': deque(),  # (time, bytes) inside the window
+            'bytes': 0
+        })
+
         self.protocol_stats = defaultdict(int)
         self.connection_tracker = defaultdict(lambda: {
             'connections': 0,
@@ -355,55 +364,47 @@ class NetworkAnalyzer:
             self.logger.error(f"Beaconing detection error: {e}")
     
     def _detect_data_exfiltration(self, packet_info: Dict, current_time: float):
-        """Detect potential data exfiltration"""
+        """Detect potential data exfiltration: sustained high byte rate src->dst
+        measured over a sliding window (default 300 s at > 1 MiB/s)."""
         try:
             src_ip = packet_info.get('src_ip')
             dst_ip = packet_info.get('dst_ip')
-            length = packet_info.get('length', 0)
-            
-            # Track data volume per connection
-            exfil_key = f"exfil_{src_ip}_{dst_ip}"
-            
-            if not hasattr(self, 'exfiltration_tracker'):
-                self.exfiltration_tracker = defaultdict(lambda: {
-                    'total_bytes': 0,
-                    'start_time': current_time,
-                    'packet_count': 0
-                })
-            
-            tracker = self.exfiltration_tracker[exfil_key]
-            tracker['total_bytes'] += length
-            tracker['packet_count'] += 1
-            
-            # Calculate duration
-            duration = current_time - tracker['start_time']
-            
-            # Check for large data transfers
-            if duration > 60:  # At least 1 minute of activity
-                bytes_per_second = tracker['total_bytes'] / duration
-                
-                # Alert on high data rates (>1MB/s for extended periods)
-                if bytes_per_second > 1024 * 1024 and duration > 300:  # 5 minutes
-                    alert_key = f"data_exfiltration_{src_ip}_{dst_ip}"
-                    if current_time - self.recent_alerts.get(alert_key, 0) > self.alert_cooldown * 3:
-                        self._generate_alert({
-                            'type': 'data_exfiltration',
-                            'source_ip': src_ip,
-                            'target_ip': dst_ip,
-                            'details': {
-                                'total_bytes': tracker['total_bytes'],
-                                'duration': duration,
-                                'bytes_per_second': bytes_per_second,
-                                'packet_count': tracker['packet_count']
-                            },
-                            'risk_score': 60,
-                            'confidence': 0.7
-                        })
-                        self.recent_alerts[alert_key] = current_time
-                        
+            length = packet_info.get('length', 0) or 0
+
+            window = self.exfil_config.get('time_window', 300)
+            threshold = self.exfil_config.get('bytes_per_second', 1024 * 1024)
+
+            tracker = self.exfiltration_tracker[f"exfil_{src_ip}_{dst_ip}"]
+            tracker['samples'].append((current_time, length))
+            tracker['bytes'] += length
+
+            cutoff_time = current_time - window
+            while tracker['samples'] and tracker['samples'][0][0] <= cutoff_time:
+                tracker['bytes'] -= tracker['samples'].popleft()[1]
+
+            # ponytail: rate over the full window, so short bursts are diluted by design
+            bytes_per_second = tracker['bytes'] / window
+            if bytes_per_second > threshold:
+                alert_key = f"data_exfiltration_{src_ip}_{dst_ip}"
+                if current_time - self.recent_alerts.get(alert_key, 0) > self.alert_cooldown * 3:
+                    self._generate_alert({
+                        'type': 'data_exfiltration',
+                        'source_ip': src_ip,
+                        'target_ip': dst_ip,
+                        'details': {
+                            'total_bytes': tracker['bytes'],
+                            'duration': window,
+                            'bytes_per_second': bytes_per_second,
+                            'packet_count': len(tracker['samples'])
+                        },
+                        'risk_score': 60,
+                        'confidence': 0.7
+                    })
+                    self.recent_alerts[alert_key] = current_time
+
         except Exception as e:
             self.logger.error(f"Data exfiltration detection error: {e}")
-    
+
     def _update_statistics(self, packet_info: Dict, current_time: float):
         """Update traffic statistics for baseline analysis"""
         try:
@@ -505,6 +506,11 @@ class NetworkAnalyzer:
                 for key in expired_connections:
                     del self.connection_tracker[key]
                 
+                # Clean exfiltration tracker (idle pairs)
+                for key, tracker in list(self.exfiltration_tracker.items()):
+                    if not tracker['samples'] or tracker['samples'][-1][0] < cutoff_time:
+                        del self.exfiltration_tracker[key]
+
                 # Clean recent alerts
                 expired_alerts = []
                 for key, timestamp in self.recent_alerts.items():
