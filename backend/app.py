@@ -5,16 +5,13 @@ Provides REST API endpoints and real-time data streaming via WebSocket.
 """
 
 import os
-import json
 import logging
-import threading
 import time
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict
 from flask import Flask, render_template, request, jsonify, send_from_directory
 from flask_socketio import SocketIO, emit
 from flask_cors import CORS
-import requests
 
 # Load environment variables from .env file if available
 try:

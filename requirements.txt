@@ -1,6 +1,7 @@
 scapy
 flask
 flask-socketio
+flask-cors
 requests
 python-dotenv
 pymysql

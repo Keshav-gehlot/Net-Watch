@@ -9,5 +9,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pytest pyflakes
-      - run: python -m pyflakes backend/analyzer.py tests/test_analyzer.py
+      - run: python -m pyflakes backend/ tests/
       - run: python -m pytest -q tests

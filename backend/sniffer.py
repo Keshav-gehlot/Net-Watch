@@ -4,23 +4,23 @@ Packet Sniffer module for NetWatcher
 Uses Scapy to capture and analyze network packets in real-time.
 """
 
+import sys
 import time
 import threading
 import queue
 import logging
 import hashlib
 from datetime import datetime
-from typing import Dict, List, Optional, Callable, Set
+from typing import Dict, List, Optional, Callable
 from collections import defaultdict, deque
-import json
 
 try:
-    from scapy.all import *
+    from scapy.all import sniff, Raw, get_if_list
     from scapy.layers.inet import IP, TCP, UDP, ICMP
     from scapy.layers.inet6 import IPv6
     from scapy.layers.l2 import Ether
-    from scapy.layers.dns import DNS, DNSQR, DNSRR
-    from scapy.layers.http import HTTP, HTTPRequest, HTTPResponse
+    from scapy.layers.dns import DNS
+    from scapy.layers.http import HTTPRequest
 except ImportError:
     print("Scapy not installed. Please install with: pip install scapy")
     sys.exit(1)

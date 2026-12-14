@@ -8,14 +8,11 @@ import requests
 import dns.resolver
 import dns.reversename
 import time
-import hashlib
-import json
 import logging
 import re
 import difflib
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 from urllib.parse import urlparse
-import base64
 
 class ThreatIntelligence:
     def __init__(self, config: Dict):
@@ -1335,25 +1332,9 @@ class ThreatIntelligence:
         return {'asn': 'N/A', 'name': 'Unknown'}
     
     def scan_open_services(self, ip: str) -> List[Dict]:
-        """Basic port scan for common services"""
-        # Simple check for common ports - in production, use proper port scanning
-        common_ports = {
-            80: 'HTTP',
-            443: 'HTTPS', 
-            22: 'SSH',
-            21: 'FTP',
-            25: 'SMTP',
-            53: 'DNS',
-            110: 'POP3',
-            143: 'IMAP',
-            993: 'IMAPS',
-            995: 'POP3S'
-        }
-        
-        open_services = []
-        # Note: Actual port scanning would be done here
-        # For demo purposes, we'll return empty or mock data
-        return open_services
+        """Not implemented on purpose: NetWatcher is a passive monitor and does
+        not actively scan third-party hosts. Always returns an empty list."""
+        return []
     
     def reverse_dns_lookup(self, ip: str) -> str:
         """Perform reverse DNS lookup"""

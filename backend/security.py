@@ -5,13 +5,12 @@ Provides authentication, rate limiting, and CSRF protection.
 
 import os
 import time
-import hashlib
 import secrets
 from functools import wraps
 from collections import defaultdict, deque
 from typing import Dict, Optional, Callable, Any
 
-from flask import request, jsonify, g, session
+from flask import request, jsonify, g
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
