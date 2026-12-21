@@ -8,6 +8,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest pyflakes
+      - run: pip install pytest pyflakes -r requirements.txt
       - run: python -m pyflakes backend/ tests/
       - run: python -m pytest -q tests
