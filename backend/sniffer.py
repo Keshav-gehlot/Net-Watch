@@ -34,6 +34,10 @@ class PacketSniffer:
         
         # Sniffer configuration
         self.interface = config.get('interface', 'eth0')
+        raw_authorised = config.get('authorised_interfaces')
+        if raw_authorised is None:
+            raw_authorised = config.get('authorized_interfaces', [])
+        self.authorised_interfaces = self._normalize_authorised_interfaces(raw_authorised)
         self.capture_filter = config.get('capture_filter', '')
         self.promiscuous = config.get('promiscuous_mode', True)
         self.buffer_size = config.get('buffer_size', 65536)
@@ -73,12 +77,40 @@ class PacketSniffer:
         """Add callback function for statistics updates"""
         self.stats_callbacks.append(callback)
     
+    def _normalize_authorised_interfaces(self, raw) -> List[str]:
+        """Normalize configured authorised interface names into a clean list."""
+        if isinstance(raw, str):
+            stripped = raw.strip()
+            return [stripped] if stripped else []
+        if isinstance(raw, (list, tuple, set)):
+            return [item.strip() for item in raw if isinstance(item, str) and item.strip()]
+        return []
+
+    def is_interface_authorised(self, interface: Optional[str] = None) -> bool:
+        """Return True only when the interface is explicitly listed as authorised."""
+        target = self.interface if interface is None else interface
+        if not isinstance(target, str):
+            return False
+        target = target.strip()
+        return bool(target) and target in self.authorised_interfaces
+
+    def _require_authorised_interface(self) -> None:
+        """Refuse packet capture unless the target interface is authorised."""
+        if not self.is_interface_authorised():
+            msg = (
+                f"Refusing to sniff on unauthorised interface {self.interface!r}. "
+                "Add it to network.authorised_interfaces in config.json."
+            )
+            self.logger.error(msg)
+            raise PermissionError(msg)
+
     def start_capture(self):
         """Start packet capture"""
         if self.running:
             self.logger.warning("Packet capture is already running")
             return
-        
+
+        self._require_authorised_interface()
         self.running = True
         
         # Start packet processing thread
@@ -117,6 +149,9 @@ class PacketSniffer:
     
     def _capture_packets(self):
         """Capture packets using Scapy"""
+        if not self.is_interface_authorised():
+            self.running = False
+            self._require_authorised_interface()
         try:
             # Use sniff with a custom packet handler
             sniff(

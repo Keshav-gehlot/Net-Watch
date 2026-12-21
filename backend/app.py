@@ -181,6 +181,14 @@ class NetWatcherAPI:
                 interface = data.get('interface')
                 capture_filter = data.get('filter', '')
                 
+                if interface and not self.sniffer.is_interface_authorised(interface):
+                    return jsonify({
+                        'status': 'forbidden',
+                        'message': (
+                            f"Refusing to sniff on unauthorised interface {interface!r}. "
+                            "Add it to network.authorised_interfaces in config.json."
+                        )
+                    }), 403
                 if interface:
                     self.sniffer.interface = interface
                 if capture_filter:
@@ -192,6 +200,8 @@ class NetWatcherAPI:
                 else:
                     return jsonify({'status': 'already_running', 'message': 'Packet capture is already running'})
                     
+            except PermissionError as e:
+                return jsonify({'status': 'forbidden', 'message': str(e)}), 403
             except Exception as e:
                 return jsonify({'status': 'error', 'message': str(e)}), 500
         

@@ -131,10 +131,13 @@ Options:
 
 ### Main Configuration (`config.json`)
 
+> **Authorised Interface Guardrail:** `PacketSniffer` refuses to start packet capture (`PermissionError` / HTTP `403` from `/api/start_capture`) unless the target interface is explicitly listed in `network.authorised_interfaces` (`config.json` ships with `[]` by default). Add your lab interface (e.g. `"authorised_interfaces": ["eth0"]`) before capturing packets.
+
 ```json
 {
   "network": {
     "interface": "eth0",
+    "authorised_interfaces": ["eth0"],
     "capture_filter": "",
     "promiscuous_mode": true,
     "buffer_size": 65536

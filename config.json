@@ -1,6 +1,7 @@
 {
     "network": {
         "interface": "eth0",
+        "authorised_interfaces": [],
         "capture_filter": "",
         "promiscuous_mode": true,
         "buffer_size": 65536
