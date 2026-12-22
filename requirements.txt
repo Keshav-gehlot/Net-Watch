@@ -11,3 +11,4 @@ tabulate
 pandas
 numpy
 eventlet
+windows-curses; sys_platform == "win32"
