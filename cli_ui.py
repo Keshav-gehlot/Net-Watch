@@ -27,9 +27,10 @@ from backend.analyzer import NetworkAnalyzer
 from backend.threat_intel import ThreatIntelligence
 
 class NetWatcherCLI:
-    def __init__(self, config: Dict, env_config: Dict):
+    def __init__(self, config: Dict, env_config: Dict, no_capture: bool = False):
         self.config = config
         self.env_config = env_config
+        self.no_capture = bool(no_capture)
         
         # Initialize components
         self.db = DatabaseManager(config.get('database', {}))
@@ -115,11 +116,10 @@ class NetWatcherCLI:
         self.stdscr.timeout(100)  # 100ms timeout
         self._setup_colors()
         
-        # Start packet capture
-        try:
-            self.sniffer.start_capture()
-        except Exception as e:
-            self._show_error(f"Failed to start packet capture: {e}")
+        # Start packet capture (skipped with --no-capture, e.g. for UI testing)
+        error = self._begin_capture()
+        if error:
+            self._show_error(f"Failed to start packet capture: {error}")
             return
         
         # Main loop
@@ -547,6 +547,19 @@ class NetWatcherCLI:
         self.stdscr.addstr(error_row, 2, error_text[:width-4], self.colors['critical'])
         self.stdscr.refresh()
     
+    def _begin_capture(self):
+        """Start packet capture unless --no-capture was requested.
+
+        Returns an error message when capture could not start, otherwise None.
+        """
+        if self.no_capture:
+            return None
+        try:
+            self.sniffer.start_capture()
+            return None
+        except Exception as e:
+            return str(e)
+
     def _cleanup(self):
         """Cleanup resources"""
         if hasattr(self, 'sniffer') and self.sniffer.running:

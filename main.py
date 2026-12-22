@@ -228,7 +228,7 @@ Examples:
             
             logger.info("Starting CLI interface")
             
-            cli = NetWatcherCLI(config, env_config)
+            cli = NetWatcherCLI(config, env_config, no_capture=args.no_capture)
             cli.start()
         
     except KeyboardInterrupt:
